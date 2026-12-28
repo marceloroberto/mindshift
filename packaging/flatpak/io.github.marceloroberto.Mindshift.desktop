@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Mindshift
+GenericName=Produtividade por Modos Mentais
+Comment=Alternância de foco baseada no método Flowtime (Criação, Varredura, Reunião e Buffer)
+Exec=mindshift gui
+Icon=io.github.marceloroberto.Mindshift
+Terminal=false
+Type=Application
+Categories=Office;Utility;
+Keywords=flowtime;produtividade;foco;timer;tarefas;
+StartupNotify=true

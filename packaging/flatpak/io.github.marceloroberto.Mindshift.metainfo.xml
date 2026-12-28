@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.marceloroberto.Mindshift</id>
+  <name>Mindshift</name>
+  <summary>Produtividade por modos mentais baseada no método Flowtime</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <developer id="io.github.marceloroberto">
+    <name>Marcelo Roberto</name>
+  </developer>
+
+  <description>
+    <p>
+      Mindshift é uma aplicação de produtividade minimalista para Linux feita para
+      quem não tem rotina fixa e alterna entre contextos muito diferentes (programação,
+      planos de aula, e-mails e reuniões).
+    </p>
+    <p>Principais recursos:</p>
+    <ul>
+      <li>4 modos mentais: Criação (Flowtime livre), Varredura (25 min), Reunião (com checkpoint) e Buffer (10 min).</li>
+      <li>Captura rápida de ideias diretamente para a Inbox sem sair do modo atual.</li>
+      <li>Lista de tarefas enxuta que encolhe automaticamente conforme o modo ativo.</li>
+      <li>Âncora do dia (★) para destacar a entrega mínima do dia.</li>
+      <li>Checkpoints para retomar rapidamente de onde você parou após interrupções.</li>
+      <li>Persistência local híbrida em SQLite e Markdown (~/.local/share/mindshift/).</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.marceloroberto.Mindshift.desktop</launchable>
+
+  <url type="homepage">https://github.com/marceloroberto/mindshift</url>
+  <url type="bugtracker">https://github.com/marceloroberto/mindshift/issues</url>
+  <url type="vcs-browser">https://github.com/marceloroberto/mindshift</url>
+
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-12-27">
+      <description>
+        <p>Primeiro release MVP com interface GTK 3 horizontal, CLI completo, bandeja do sistema e notificações nativas.</p>
+      </description>
+    </release>
+  </releases>
+</component>
