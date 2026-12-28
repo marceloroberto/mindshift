@@ -4,10 +4,10 @@ Architecture: all
 Maintainer: Marcelo Roberto <https://github.com/marceloroberto/mindshift>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libnotify-bin
 Filename: pool/main/mindshift_0.1.0_all.deb
-Size: 23376
-MD5sum: 74c62e79c80c6f8793d01d331b456547
-SHA1: 8ecb3d854ff9b649e98a8141e9b9ea77be03adde
-SHA256: e62f7051c97820c8bd547cee7841e5a8bc399efe57d7958e53d1afab0f65d5f0
+Size: 23374
+MD5sum: 486862fddab4b1afa617b352603769e0
+SHA1: 3690e844d0518c34965c62cdc5827da178811bcf
+SHA256: 4c5e189ba8befb8e543675bc8f35ae741f24133b54c80267c2162735786ac888
 Section: utils
 Priority: optional
 Homepage: https://github.com/marceloroberto/mindshift

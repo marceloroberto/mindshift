@@ -1,34 +1,50 @@
 -----BEGIN PGP SIGNED MESSAGE-----
 Hash: SHA512
 
-Architectures: all
+Architectures: all amd64 arm64
 Codename: stable
 Components: main
-Date: Mon, 28 Dec 2026 01:13:56 +0000
+Date: Mon, 28 Dec 2026 01:29:53 +0000
 Description: Repositório APT oficial do Mindshift
 Label: Mindshift
 Origin: Mindshift
 Suite: stable
 MD5Sum:
- 282b4b538c5670c311cf479fbc7e2cf4              191 Release
- e2bbc98310d8262ea2bb1210eb517b43              810 main/binary-all/Packages
- 164e33e98766a434a12c0ac3f63b4e7e              560 main/binary-all/Packages.gz
+ f4c60d2502e7f286ded5fb3a29dfa522              203 Release
+ da698fbd75bb65216d395e3f9dc650c1              810 main/binary-all/Packages
+ 362dfabf59c4e479331098748f8087aa              562 main/binary-all/Packages.gz
+ da698fbd75bb65216d395e3f9dc650c1              810 main/binary-amd64/Packages
+ 362dfabf59c4e479331098748f8087aa              562 main/binary-amd64/Packages.gz
+ da698fbd75bb65216d395e3f9dc650c1              810 main/binary-arm64/Packages
+ 362dfabf59c4e479331098748f8087aa              562 main/binary-arm64/Packages.gz
 SHA1:
- f99ce956c03afe64d65b10cb14475f5a63cdfd45              191 Release
- 45e6c8d517a0728447d6dc2416be0a9ad37727b8              810 main/binary-all/Packages
- b3f13ededa181a7183ecdda385ad69405a47810e              560 main/binary-all/Packages.gz
+ 2401a052a14388f636b643da32b906a0e6a0b9e8              203 Release
+ 9dab26f5c2415a816a5bbfbfafaf5e5b7f74c602              810 main/binary-all/Packages
+ 612fae03a6851a28eed5e8f81e8ff0c8e6778dbe              562 main/binary-all/Packages.gz
+ 9dab26f5c2415a816a5bbfbfafaf5e5b7f74c602              810 main/binary-amd64/Packages
+ 612fae03a6851a28eed5e8f81e8ff0c8e6778dbe              562 main/binary-amd64/Packages.gz
+ 9dab26f5c2415a816a5bbfbfafaf5e5b7f74c602              810 main/binary-arm64/Packages
+ 612fae03a6851a28eed5e8f81e8ff0c8e6778dbe              562 main/binary-arm64/Packages.gz
 SHA256:
- 034e7a0880da67fd547a59981fa2cd37de321fdee36bb00b2d0e0ef8142ec89e              191 Release
- fd5e425d52fa50bce859a975ed790486594abff47cff1c7d4d0fca2d603899db              810 main/binary-all/Packages
- c3fb3d24b567b54aff3b4a56ac45d159ff1d495f6ab8bfe72cc68c4da1ffd2c3              560 main/binary-all/Packages.gz
+ de5694f98387f112059d99397f0e7d41b029d4b8aecedc10df9560f04ced562c              203 Release
+ 001103e4e439001394e7791948cc61e499f037a374a8899b16a121acca0d161e              810 main/binary-all/Packages
+ fd1448c2b363dc577a47f703e61c75850098150505b24e772cd66122b9deea3d              562 main/binary-all/Packages.gz
+ 001103e4e439001394e7791948cc61e499f037a374a8899b16a121acca0d161e              810 main/binary-amd64/Packages
+ fd1448c2b363dc577a47f703e61c75850098150505b24e772cd66122b9deea3d              562 main/binary-amd64/Packages.gz
+ 001103e4e439001394e7791948cc61e499f037a374a8899b16a121acca0d161e              810 main/binary-arm64/Packages
+ fd1448c2b363dc577a47f703e61c75850098150505b24e772cd66122b9deea3d              562 main/binary-arm64/Packages.gz
 SHA512:
- cd7adb1fc3ea4bef08c010fad5c0625e441f78da5c8e6bdf54836199fd68987738ce71a421e0e2e0167358a4f7ee6c4ac6fcaee360b3e85096dd48d7c7dc8db1              191 Release
- bdc4dc1cf700b333db51dee049c28edd77b46b9763aa338c939be03c482e117700947c8ee512c9d59a26920ca2a9a91bd1b9c78223534bc20e998d04573d88b0              810 main/binary-all/Packages
- 0ad73115577c19956f0bd230e45c49441d37aad447948f64329199a28403bb4a036aefec50848aa9bfe5e470ce7b2d2939c55c316a3d7c5d06443c74d6e5ee1c              560 main/binary-all/Packages.gz
+ 0a17a620b2b32a15bc2d18d587cf8b763c22e6689d7c8d5178e8a9384e33369aa656e3010917db1fc9ec83074628c108bebd54443462e56fe0508921fa3457e3              203 Release
+ 6ab69cc968b6dc113dbcd5bcb378cd78ece81d6686a0bf00ecdadac255ac142b7e4069d355655e21e6ae06068fc58f6705a94bde92ca5f212397b2da1440042d              810 main/binary-all/Packages
+ afe4226754ced53ec5fdb584ed54d9ef466f6621336828041e946f859c95b5b996f03708ccb98437aa8b1614610ed33b3fae166970e13be2d554d1cdf63812a1              562 main/binary-all/Packages.gz
+ 6ab69cc968b6dc113dbcd5bcb378cd78ece81d6686a0bf00ecdadac255ac142b7e4069d355655e21e6ae06068fc58f6705a94bde92ca5f212397b2da1440042d              810 main/binary-amd64/Packages
+ afe4226754ced53ec5fdb584ed54d9ef466f6621336828041e946f859c95b5b996f03708ccb98437aa8b1614610ed33b3fae166970e13be2d554d1cdf63812a1              562 main/binary-amd64/Packages.gz
+ 6ab69cc968b6dc113dbcd5bcb378cd78ece81d6686a0bf00ecdadac255ac142b7e4069d355655e21e6ae06068fc58f6705a94bde92ca5f212397b2da1440042d              810 main/binary-arm64/Packages
+ afe4226754ced53ec5fdb584ed54d9ef466f6621336828041e946f859c95b5b996f03708ccb98437aa8b1614610ed33b3fae166970e13be2d554d1cdf63812a1              562 main/binary-arm64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQTRImq6rRZq/a8IRoHsfPTdwNPK9QUCazG31AAKCRDsfPTdwNPK
-9c1WAPwKg7eioJCTwdqt6W/u0LL/ztR0Ky6QoAquwarAtJtqWgD8CxDZXr0AwLRk
-RYfNNHjTVMQYoGonDlGxOcdnSrOXAwI=
-=qWdC
+iHUEARYKAB0WIQTRImq6rRZq/a8IRoHsfPTdwNPK9QUCazG7kQAKCRDsfPTdwNPK
+9bm3AQCVi/+2X2YeTlg3wnIH7yydapAAwAwXr4yuqkxqYdr5HAEA/dR1J4aDHZqE
+m+peWXAqSMt2yS23E3P7Lernp6+KhQs=
+=SFDs
 -----END PGP SIGNATURE-----

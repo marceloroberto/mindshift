@@ -13,7 +13,7 @@
   <h1>Mindshift — Repositório APT</h1>
   <p>Instale e atualize o Mindshift em Ubuntu, Debian, Linux Mint ou Pop!_OS:</p>
   <pre>curl -fsSL https://marceloroberto.github.io/mindshift/mindshift.gpg | sudo tee /usr/share/keyrings/mindshift.gpg &gt; /dev/null
-echo "deb [signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
+echo "deb [arch=all signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
 sudo apt update &amp;&amp; sudo apt install mindshift</pre>
   <p>Para atualizar para novas versões:</p>
   <pre>sudo apt update &amp;&amp; sudo apt upgrade</pre>
