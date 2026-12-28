@@ -94,7 +94,11 @@ jobs:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
           APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
         run: |
-          mkdir -p apt-repo/pool/main apt-repo/dists/stable/main/binary-all
+          mkdir -p \
+            apt-repo/pool/main \
+            apt-repo/dists/stable/main/binary-all \
+            apt-repo/dists/stable/main/binary-amd64 \
+            apt-repo/dists/stable/main/binary-arm64
           cp new_debs/*.deb apt-repo/pool/main/
 
           # Import GPG private key
@@ -105,17 +109,21 @@ jobs:
           # Export binary public keyring for apt signed-by
           gpg --batch --yes --export "$KEY_ID" > apt-repo/mindshift.gpg
 
-          # Generate Packages and Release files
+          # Generate Packages and Release files (expose Architecture: all for amd64/arm64 clients)
           cd apt-repo
           dpkg-scanpackages --multiversion pool/ > dists/stable/main/binary-all/Packages
           gzip -k -f dists/stable/main/binary-all/Packages
+          for arch in amd64 arm64; do
+            cp dists/stable/main/binary-all/Packages "dists/stable/main/binary-${arch}/Packages"
+            cp dists/stable/main/binary-all/Packages.gz "dists/stable/main/binary-${arch}/Packages.gz"
+          done
 
           apt-ftparchive \
             -o APT::FTPArchive::Release::Origin="Mindshift" \
             -o APT::FTPArchive::Release::Label="Mindshift" \
             -o APT::FTPArchive::Release::Suite="stable" \
             -o APT::FTPArchive::Release::Codename="stable" \
-            -o APT::FTPArchive::Release::Architectures="all" \
+            -o APT::FTPArchive::Release::Architectures="all amd64 arm64" \
             -o APT::FTPArchive::Release::Components="main" \
             -o APT::FTPArchive::Release::Description="Repositório APT oficial do Mindshift" \
             release dists/stable > dists/stable/Release
@@ -145,7 +153,7 @@ jobs:
             <h1>Mindshift — Repositório APT</h1>
             <p>Instale e atualize o Mindshift em Ubuntu, Debian, Linux Mint ou Pop!_OS:</p>
             <pre>curl -fsSL https://marceloroberto.github.io/mindshift/mindshift.gpg | sudo tee /usr/share/keyrings/mindshift.gpg &gt; /dev/null
-          echo "deb [signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
+          echo "deb [arch=all signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
           sudo apt update &amp;&amp; sudo apt install mindshift</pre>
             <p>Para atualizar para novas versões:</p>
             <pre>sudo apt update &amp;&amp; sudo apt upgrade</pre>

@@ -66,7 +66,7 @@ Adicione o repositório uma única vez para instalar e receber atualizações au
 
 ```bash
 curl -fsSL https://marceloroberto.github.io/mindshift/mindshift.gpg | sudo tee /usr/share/keyrings/mindshift.gpg > /dev/null
-echo "deb [signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
+echo "deb [arch=all signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
 sudo apt update && sudo apt install mindshift
 ```
 
