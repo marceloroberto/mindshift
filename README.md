@@ -1,6 +1,6 @@
 # Mindshift
 
-Produtividade por **modos mentais** para Linux — feita para quem não tem rotina fixa e alterna entre contextos muito diferentes (programação/vibecoding com IA, planos de aula, e-mails e reuniões/consultorias).
+Produtividade por **modos mentais** para Linux — feita para quem não tem rotina fixa e alterna entre contextos muito diferentes como programação, planos de aula, e-mails e reuniões/consultorias).
 
 Inspirado na **Técnica Flowtime** (criada por **Zoe Read-Bivens** como alternativa flexível ao Pomodoro tradicional) e no conceito de *Flow* (estado de fluxo) estudado por **Mihaly Csikszentmihalyi**.
 
@@ -30,31 +30,6 @@ A lista **encolhe conforme o modo ativo**: em `varredura`, mostra só tarefas de
 ### Dois conceitos-chave na interface
 - **★ Âncora do dia:** *"Se só UMA coisa sair hoje, que seja esta."* Fica destacada no topo e pode ser definida pelo botão **Definir / Editar** ou clicando na estrela **`☆`** ao lado de uma tarefa.
 - **Checkpoint:** bilhete rápido de onde você parou em uma sessão específica (ex.: *"Parei na tela de login, falta validar o token"*). Fica salvo no banco, espelhado em `context_stack.md` e exibido de volta na tela quando você retorna.
-
----
-
-## Interface Desktop Minimalista
-
-Layout horizontal (**deitado**, 2 colunas) pensado para que qualquer pessoa entenda como usar logo de cara:
-
-- **Coluna esquerda:** Âncora do dia, relógio + botões de modo com explicação ao vivo, e card de Checkpoint com **Salvar** e **Encerrar**.
-- **Coluna direita:** Captura rápida → Inbox e lista de tarefas orientada ao modo ativo (com checkbox, estrela `☆/★` e opção **Ver todos os modos**).
-- **Topo:** botão **Método Flowtime** (explica a metodologia e quem criou), **Guia rápido** (resumo expansível) e **Manter tela no topo** (*always-on-top*).
-- **Comportamento de janela:**
-  - **`X` (Fechar):** encerra o programa.
-  - **Minimizar (`_`):** envia para a **bandeja do sistema** com o timer continuando ativo.
-
-O comando `mindshift gui` usa **PySide6** se estiver instalado; caso contrário, abre automaticamente a interface nativa em **GTK 3** (sem precisar instalar pacotes Python extras na maioria das distribuições Linux).
-
----
-
-## Persistência local híbrida
-
-Tudo é salvo localmente em `~/.local/share/mindshift/` (ou `$XDG_DATA_HOME/mindshift/`):
-
-- `state.db` — SQLite com as tabelas `sessions`, `tasks` e `daily_anchors`
-- `inbox.md` — espelho em Markdown da Inbox atualizado automaticamente
-- `context_stack.md` — âncora do dia, sessão ativa e pilha de checkpoints recentes
 
 ---
 
