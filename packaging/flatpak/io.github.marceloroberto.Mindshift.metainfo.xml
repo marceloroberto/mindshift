@@ -29,6 +29,13 @@
 
   <launchable type="desktop-id">io.github.marceloroberto.Mindshift.desktop</launchable>
 
+  <screenshots>
+    <screenshot type="default">
+      <caption>Interface horizontal do Mindshift com modos mentais, âncora do dia e checkpoint</caption>
+      <image>https://raw.githubusercontent.com/marceloroberto/mindshift/main/packaging/screenshots/main.png</image>
+    </screenshot>
+  </screenshots>
+
   <url type="homepage">https://github.com/marceloroberto/mindshift</url>
   <url type="bugtracker">https://github.com/marceloroberto/mindshift/issues</url>
   <url type="vcs-browser">https://github.com/marceloroberto/mindshift</url>
