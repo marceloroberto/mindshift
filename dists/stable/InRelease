@@ -1,0 +1,34 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: all
+Codename: stable
+Components: main
+Date: Mon, 28 Dec 2026 01:13:56 +0000
+Description: Repositório APT oficial do Mindshift
+Label: Mindshift
+Origin: Mindshift
+Suite: stable
+MD5Sum:
+ 282b4b538c5670c311cf479fbc7e2cf4              191 Release
+ e2bbc98310d8262ea2bb1210eb517b43              810 main/binary-all/Packages
+ 164e33e98766a434a12c0ac3f63b4e7e              560 main/binary-all/Packages.gz
+SHA1:
+ f99ce956c03afe64d65b10cb14475f5a63cdfd45              191 Release
+ 45e6c8d517a0728447d6dc2416be0a9ad37727b8              810 main/binary-all/Packages
+ b3f13ededa181a7183ecdda385ad69405a47810e              560 main/binary-all/Packages.gz
+SHA256:
+ 034e7a0880da67fd547a59981fa2cd37de321fdee36bb00b2d0e0ef8142ec89e              191 Release
+ fd5e425d52fa50bce859a975ed790486594abff47cff1c7d4d0fca2d603899db              810 main/binary-all/Packages
+ c3fb3d24b567b54aff3b4a56ac45d159ff1d495f6ab8bfe72cc68c4da1ffd2c3              560 main/binary-all/Packages.gz
+SHA512:
+ cd7adb1fc3ea4bef08c010fad5c0625e441f78da5c8e6bdf54836199fd68987738ce71a421e0e2e0167358a4f7ee6c4ac6fcaee360b3e85096dd48d7c7dc8db1              191 Release
+ bdc4dc1cf700b333db51dee049c28edd77b46b9763aa338c939be03c482e117700947c8ee512c9d59a26920ca2a9a91bd1b9c78223534bc20e998d04573d88b0              810 main/binary-all/Packages
+ 0ad73115577c19956f0bd230e45c49441d37aad447948f64329199a28403bb4a036aefec50848aa9bfe5e470ce7b2d2939c55c316a3d7c5d06443c74d6e5ee1c              560 main/binary-all/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQTRImq6rRZq/a8IRoHsfPTdwNPK9QUCazG31AAKCRDsfPTdwNPK
+9c1WAPwKg7eioJCTwdqt6W/u0LL/ztR0Ky6QoAquwarAtJtqWgD8CxDZXr0AwLRk
+RYfNNHjTVMQYoGonDlGxOcdnSrOXAwI=
+=qWdC
+-----END PGP SIGNATURE-----

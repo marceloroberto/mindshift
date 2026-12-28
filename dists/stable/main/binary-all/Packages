@@ -1,0 +1,18 @@
+Package: mindshift
+Version: 0.1.0
+Architecture: all
+Maintainer: Marcelo Roberto <https://github.com/marceloroberto/mindshift>
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libnotify-bin
+Filename: pool/main/mindshift_0.1.0_all.deb
+Size: 23376
+MD5sum: 74c62e79c80c6f8793d01d331b456547
+SHA1: 8ecb3d854ff9b649e98a8141e9b9ea77be03adde
+SHA256: e62f7051c97820c8bd547cee7841e5a8bc399efe57d7958e53d1afab0f65d5f0
+Section: utils
+Priority: optional
+Homepage: https://github.com/marceloroberto/mindshift
+Description: Produtividade por modos mentais para Linux (Flowtime)
+ Mindshift organiza o dia em modos mentais (Criação, Varredura, Reunião e Buffer)
+ com captura rápida na Inbox, âncora do dia e checkpoints para quem alterna
+ entre contextos diferentes sem rotina fixa.
+

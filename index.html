@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Mindshift APT Repository</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111318; color: #e6e9ef; max-width: 720px; margin: 48px auto; padding: 0 20px; line-height: 1.6; }
+    pre { background: #171b24; border: 1px solid #2a3347; border-radius: 8px; padding: 14px; overflow-x: auto; }
+    a { color: #93c5fd; }
+  </style>
+</head>
+<body>
+  <h1>Mindshift — Repositório APT</h1>
+  <p>Instale e atualize o Mindshift em Ubuntu, Debian, Linux Mint ou Pop!_OS:</p>
+  <pre>curl -fsSL https://marceloroberto.github.io/mindshift/mindshift.gpg | sudo tee /usr/share/keyrings/mindshift.gpg &gt; /dev/null
+echo "deb [signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
+sudo apt update &amp;&amp; sudo apt install mindshift</pre>
+  <p>Para atualizar para novas versões:</p>
+  <pre>sudo apt update &amp;&amp; sudo apt upgrade</pre>
+  <p><a href="https://github.com/marceloroberto/mindshift">Código-fonte no GitHub</a></p>
+</body>
+</html>
