@@ -60,7 +60,23 @@ Tudo é salvo localmente em `~/.local/share/mindshift/` (ou `$XDG_DATA_HOME/mind
 
 ## Instalação no computador (Linux)
 
-### Opção 1: Pacote `.deb` (Ubuntu / Debian / Mint / Pop!_OS)
+### Opção 1: Repositório APT (recomendado — Ubuntu / Debian / Mint / Pop!_OS)
+
+Adicione o repositório uma única vez para instalar e receber atualizações automáticas:
+
+```bash
+curl -fsSL https://marceloroberto.github.io/mindshift/mindshift.gpg | sudo tee /usr/share/keyrings/mindshift.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/mindshift.gpg] https://marceloroberto.github.io/mindshift stable main" | sudo tee /etc/apt/sources.list.d/mindshift.list
+sudo apt update && sudo apt install mindshift
+```
+
+Depois, sempre que sair uma versão nova:
+
+```bash
+sudo apt update && sudo apt upgrade
+```
+
+### Opção 2: Pacote `.deb` avulso
 
 Baixe o arquivo `mindshift_<versao>_all.deb` na página de [Releases](https://github.com/marceloroberto/mindshift/releases) (ou gere localmente com `./packaging/build-deb.sh 0.1.0`) e instale com:
 
@@ -70,9 +86,9 @@ sudo apt install ./mindshift_0.1.0_all.deb
 
 Isso instala automaticamente o comando `mindshift`, o atalho no menu de aplicativos, o ícone e as dependências (`python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-ayatanaappindicator3-0.1`, `libnotify-bin`).
 
-Para gerar um novo release `.deb` automaticamente no GitHub Actions, basta criar e enviar uma tag `v*` (ex.: `git tag v0.1.0 && git push origin v0.1.0`).
+Para gerar um novo release `.deb` e atualizar o repositório APT automaticamente no GitHub Actions, basta criar e enviar uma tag `v*` (ex.: `git tag v0.2.0 && git push origin v0.2.0`).
 
-### Opção 2: Instalação manual (qualquer distro Linux)
+### Opção 3: Instalação manual (qualquer distro Linux)
 
 #### Pré-requisitos
 - **Python 3.11+** (o core e o CLI usam apenas biblioteca padrão — zero dependências)
