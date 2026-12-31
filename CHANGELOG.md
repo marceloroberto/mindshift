@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do projeto **Mindshift** são documentadas neste arquivo.
 
-## [Não lançado] - 2026-12-31
+## [0.2.0] - 2026-12-31
 
 ### Adicionado
 - **Relatório de tempo trabalhado por área** na interface desktop (GTK 3 e PySide6) via botão **Relatório** no topo da janela:

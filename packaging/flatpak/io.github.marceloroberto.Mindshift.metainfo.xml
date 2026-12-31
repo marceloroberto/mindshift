@@ -48,6 +48,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.0" date="2026-12-31">
+      <description>
+        <p>Nova funcionalidade de relatório de tempo trabalhado por área (dia, semana, mês, ano e personalizado) com filtros e exportação CSV, troca automática entre fluxos sem janela modal e persistência reforçada das tarefas.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-27">
       <description>
         <p>Primeiro release MVP com interface GTK 3 horizontal, CLI completo, bandeja do sistema e notificações nativas.</p>
