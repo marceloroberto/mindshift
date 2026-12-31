@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import calendar
+import csv
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .db import Database, default_data_dir, now_iso, today_str
-from .markdown_sync import sync_context_stack_md, sync_inbox_md
+from .markdown_sync import sync_context_stack_md, sync_inbox_md, sync_tasks_md
 from .models import (
     DailyAnchor,
     DailySummary,
     MODE_DURATIONS,
     MODE_LABELS,
+    REPORT_PERIODS,
     SESSION_MODES,
     Session,
     StartSessionResult,
@@ -20,8 +23,98 @@ from .models import (
     StopSessionResult,
     TASK_MODES,
     Task,
+    TimeReport,
 )
 from .notifier import notify
+
+
+def _parse_date(date_str: str) -> date:
+    return date.fromisoformat(date_str.strip()[:10])
+
+
+def compute_report_range(
+    period: str = "day",
+    reference_date: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> tuple[str, str]:
+    """Compute inclusive (start_date, end_date) strings (YYYY-MM-DD) for a report period."""
+    norm_period = period.strip().lower()
+    if norm_period not in REPORT_PERIODS:
+        allowed = ", ".join(REPORT_PERIODS)
+        raise ValueError(f"Período inválido '{period}'. Use: {allowed}.")
+
+    if norm_period == "custom":
+        if not start_date and not end_date:
+            ref = _parse_date(reference_date) if reference_date else date.today()
+            return ref.isoformat(), ref.isoformat()
+        d_start = _parse_date(start_date or end_date or today_str())
+        d_end = _parse_date(end_date or start_date or today_str())
+        if d_start > d_end:
+            d_start, d_end = d_end, d_start
+        return d_start.isoformat(), d_end.isoformat()
+
+    ref = _parse_date(reference_date) if reference_date else date.today()
+    if norm_period == "day":
+        return ref.isoformat(), ref.isoformat()
+    if norm_period == "week":
+        monday = ref - timedelta(days=ref.weekday())
+        sunday = monday + timedelta(days=6)
+        return monday.isoformat(), sunday.isoformat()
+    if norm_period == "month":
+        last_day = calendar.monthrange(ref.year, ref.month)[1]
+        return date(ref.year, ref.month, 1).isoformat(), date(ref.year, ref.month, last_day).isoformat()
+    # year
+    return date(ref.year, 1, 1).isoformat(), date(ref.year, 12, 31).isoformat()
+
+
+def shift_reference_date(period: str, reference_date: str, delta: int) -> str:
+    """Shift a YYYY-MM-DD reference date forward/backward by `delta` period units."""
+    ref = _parse_date(reference_date)
+    norm_period = period.strip().lower()
+    if norm_period == "day":
+        return (ref + timedelta(days=delta)).isoformat()
+    if norm_period == "week":
+        return (ref + timedelta(weeks=delta)).isoformat()
+    if norm_period == "month":
+        month_index = (ref.month - 1) + delta
+        year = ref.year + month_index // 12
+        month = month_index % 12 + 1
+        last_day = calendar.monthrange(year, month)[1]
+        return date(year, month, min(ref.day, last_day)).isoformat()
+    if norm_period == "year":
+        year = ref.year + delta
+        last_day = calendar.monthrange(year, ref.month)[1]
+        return date(year, ref.month, min(ref.day, last_day)).isoformat()
+    return (ref + timedelta(days=delta)).isoformat()
+
+
+def export_report_csv(report: TimeReport, output_path: Path) -> Path:
+    """Export the sessions in a TimeReport to a UTF-8 CSV file."""
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["data", "area", "inicio", "fim", "duracao_segundos", "duracao_formatada", "checkpoint"])
+        now = datetime.now()
+        for sess in report.sessions:
+            secs = (
+                sess.duration_seconds
+                if sess.duration_seconds is not None
+                else max(0, int((now - _parse_iso(sess.started_at)).total_seconds()))
+            )
+            writer.writerow(
+                [
+                    sess.started_at[:10],
+                    MODE_LABELS.get(sess.mode, sess.mode),
+                    sess.started_at,
+                    sess.ended_at or "",
+                    secs,
+                    format_duration(secs),
+                    sess.checkpoint_note or "",
+                ]
+            )
+    return output_path
 
 
 def format_duration(seconds: int | None) -> str:
@@ -89,6 +182,8 @@ class MindshiftService:
         # Ensure markdown mirrors exist on first run.
         if not (self.data_dir / "inbox.md").exists():
             self._sync_inbox()
+        if not (self.data_dir / "tasks.md").exists():
+            self._sync_tasks()
         if not (self.data_dir / "context_stack.md").exists():
             self._sync_context_stack()
 
@@ -100,6 +195,14 @@ class MindshiftService:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            return _row_to_session(row) if row else None
+
+    def get_last_closed_session(self) -> Session | None:
+        """Return the most recently ended session (used to surface automatic stop time/duration)."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM sessions WHERE ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1"
             ).fetchone()
             return _row_to_session(row) if row else None
 
@@ -286,6 +389,7 @@ class MindshiftService:
 
         if mode == "inbox":
             self._sync_inbox()
+        self._sync_tasks()
         if is_anchor:
             self._sync_context_stack()
         return task
@@ -358,6 +462,7 @@ class MindshiftService:
 
         if task.mode == "inbox":
             self._sync_inbox()
+        self._sync_tasks()
         if task.is_anchor:
             self._sync_context_stack()
         return task
@@ -377,6 +482,7 @@ class MindshiftService:
             conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         if task.mode == "inbox":
             self._sync_inbox()
+        self._sync_tasks()
         return task
 
     def toggle_task_anchor(self, task_id: int) -> Task:
@@ -397,6 +503,7 @@ class MindshiftService:
             updated = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
             task = _row_to_task(updated)
 
+        self._sync_tasks()
         self._sync_context_stack()
         return task
 
@@ -471,7 +578,16 @@ class MindshiftService:
             row = conn.execute(
                 "SELECT * FROM daily_anchors WHERE date = ?", (target_date,)
             ).fetchone()
-            return _row_to_anchor(row) if row else None
+            if row:
+                return _row_to_anchor(row)
+            # Keep surfacing an uncompleted anchor task across restarts/day changes until completed.
+            if date_str is None:
+                task_row = conn.execute(
+                    "SELECT title FROM tasks WHERE is_anchor = 1 AND status = 'todo' ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                if task_row:
+                    return DailyAnchor(date=target_date, anchor_task=task_row["title"], completed=False)
+            return None
 
     # ------------------------------------------------------------------
     # Status & Summary
@@ -541,6 +657,121 @@ class MindshiftService:
             today_anchor=self.get_daily_anchor(target_date),
         )
 
+    def get_report(
+        self,
+        *,
+        period: str = "day",
+        reference_date: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        modes: list[str] | tuple[str, ...] | None = None,
+    ) -> TimeReport:
+        """Aggregate worked time per area for day, week, month, year, or custom date range."""
+        norm_period = period.strip().lower()
+        range_start, range_end = compute_report_range(
+            norm_period,
+            reference_date=reference_date,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+        if modes is None:
+            selected_modes = list(SESSION_MODES)
+        else:
+            selected_modes = []
+            for m in modes:
+                clean = m.strip().lower()
+                if clean not in SESSION_MODES:
+                    allowed = ", ".join(SESSION_MODES)
+                    raise ValueError(f"Modo inválido '{m}'. Use: {allowed}.")
+                if clean not in selected_modes:
+                    selected_modes.append(clean)
+
+        if not selected_modes:
+            return TimeReport(
+                period=norm_period,
+                start_date=range_start,
+                end_date=range_end,
+                selected_modes=[],
+                total_seconds=0,
+                session_count=0,
+                by_mode={},
+                session_counts_by_mode={},
+                by_date=[],
+                sessions=[],
+                completed_tasks=[],
+            )
+
+        placeholders = ", ".join("?" for _ in selected_modes)
+        with self.db.connect() as conn:
+            session_rows = conn.execute(
+                f"""
+                SELECT * FROM sessions
+                WHERE substr(started_at, 1, 10) BETWEEN ? AND ?
+                  AND mode IN ({placeholders})
+                ORDER BY started_at ASC, id ASC
+                """,
+                (range_start, range_end, *selected_modes),
+            ).fetchall()
+
+            task_modes = [m for m in selected_modes if m in TASK_MODES]
+            if task_modes:
+                t_placeholders = ", ".join("?" for _ in task_modes)
+                done_rows = conn.execute(
+                    f"""
+                    SELECT * FROM tasks
+                    WHERE status = 'done'
+                      AND completed_at IS NOT NULL
+                      AND substr(completed_at, 1, 10) BETWEEN ? AND ?
+                      AND mode IN ({t_placeholders})
+                    ORDER BY completed_at ASC
+                    """,
+                    (range_start, range_end, *task_modes),
+                ).fetchall()
+            else:
+                done_rows = []
+
+        sessions = [_row_to_session(r) for r in session_rows]
+        completed_tasks = [_row_to_task(r) for r in done_rows]
+
+        by_mode: dict[str, int] = {m: 0 for m in selected_modes}
+        session_counts_by_mode: dict[str, int] = {m: 0 for m in selected_modes}
+        daily_map: dict[str, dict[str, int]] = {}
+        total_seconds = 0
+        now = datetime.now()
+
+        for sess in sessions:
+            if sess.duration_seconds is not None:
+                secs = max(0, sess.duration_seconds)
+            else:
+                secs = max(0, int((now - _parse_iso(sess.started_at)).total_seconds()))
+            by_mode[sess.mode] = by_mode.get(sess.mode, 0) + secs
+            session_counts_by_mode[sess.mode] = session_counts_by_mode.get(sess.mode, 0) + 1
+            day_key = sess.started_at[:10]
+            if day_key not in daily_map:
+                daily_map[day_key] = {}
+            daily_map[day_key][sess.mode] = daily_map[day_key].get(sess.mode, 0) + secs
+            total_seconds += secs
+
+        by_date = [
+            (d_key, modes_dict, sum(modes_dict.values()))
+            for d_key, modes_dict in sorted(daily_map.items())
+        ]
+
+        return TimeReport(
+            period=norm_period,
+            start_date=range_start,
+            end_date=range_end,
+            selected_modes=selected_modes,
+            total_seconds=total_seconds,
+            session_count=len(sessions),
+            by_mode=by_mode,
+            session_counts_by_mode=session_counts_by_mode,
+            by_date=by_date,
+            sessions=sessions,
+            completed_tasks=completed_tasks,
+        )
+
     def notify_timer_finished(self, mode: str) -> bool:
         """Send a notification when a countdown timer (varredura/buffer) hits zero."""
         label = MODE_LABELS.get(mode, mode)
@@ -565,6 +796,10 @@ class MindshiftService:
     def _sync_inbox(self) -> Path:
         inbox_tasks = self.list_tasks(mode="inbox", status=None)
         return sync_inbox_md(self.data_dir, inbox_tasks)
+
+    def _sync_tasks(self) -> Path:
+        all_tasks = self.list_tasks(mode=None, status=None)
+        return sync_tasks_md(self.data_dir, all_tasks)
 
     def _sync_context_stack(self) -> Path:
         active = self.get_active_session()

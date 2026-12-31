@@ -38,8 +38,9 @@ A lista **encolhe conforme o modo ativo**: em `varredura`, mostra só tarefas de
 Layout horizontal (**deitado**, 2 colunas) pensado para que qualquer pessoa entenda como usar logo de cara:
 
 - **Coluna esquerda:** Âncora do dia, relógio + botões de modo com explicação ao vivo, e card de Checkpoint com **Salvar** e **Encerrar**.
-- **Coluna direita:** Captura rápida → Inbox e lista de tarefas orientada ao modo ativo (com checkbox, estrela `☆/★` e opção **Ver todos os modos**).
-- **Topo:** botão **Método Flowtime** (explica a metodologia e quem criou), **Guia rápido** (resumo expansível) e **Manter tela no topo** (*always-on-top*).
+- **Coluna direita:** Captura rápida → Inbox e lista de tarefas orientada ao modo ativo (com checkbox, estrela `☆/★` e filtros **Concluídas** e **Todos os modos**).
+- **Topo:** botão **Relatório** (tempo trabalhado por área com filtros flexíveis), **Método Flowtime** (explica a metodologia e quem criou), **Guia rápido** (resumo expansível) e **Manter tela no topo** (*always-on-top*).
+- **Troca automática de fluxos:** ao mudar de um modo para outro (inclusive para **Reunião**), o Mindshift encerra e salva automaticamente o horário e a duração do relógio anterior, sem abrir janelas pedindo onde/quando você parou.
 - **Comportamento de janela:**
   - **`X` (Fechar):** encerra o programa.
   - **Minimizar (`_`):** envia para a **bandeja do sistema** com o timer continuando ativo.
@@ -48,11 +49,23 @@ O comando `mindshift gui` usa **PySide6** se estiver instalado; caso contrário,
 
 ---
 
+## Relatório de tempo trabalhado por área
+
+Clique no botão **Relatório** no topo da janela (ou use `mindshift report` no terminal) para acompanhar onde o seu tempo foi investido:
+
+- **Períodos:** **Dia**, **Semana**, **Mês**, **Ano** e **Personalizado** (com campos **De:** e **Até:** no formato `YYYY-MM-DD`).
+- **Navegação rápida:** botões **◀**, **Hoje** e **▶** para avançar ou retroceder no período escolhido.
+- **Filtro por área:** checkboxes para **Criação**, **Varredura**, **Reunião** e **Buffer** (com atalhos **Todas** e **Limpar**).
+- **Visualização e exportação:** cards de resumo (**Tempo Total**, **Sessões**, **Área Principal**, **Tarefas Concluídas**), barras coloridas com percentual por área, lista detalhada das sessões e botão **Exportar CSV**.
+
+---
+
 ## Persistência local híbrida
 
-Tudo é salvo localmente em `~/.local/share/mindshift/` (ou `$XDG_DATA_HOME/mindshift/`):
+Tudo é salvo localmente em `~/.local/share/mindshift/` (ou `$XDG_DATA_HOME/mindshift/`), permanecendo disponível mesmo após reiniciar o computador até que você conclua cada tarefa:
 
-- `state.db` — SQLite com as tabelas `sessions`, `tasks` e `daily_anchors`
+- `state.db` — SQLite (modo WAL + `synchronous=FULL`) com as tabelas `sessions`, `tasks` e `daily_anchors`
+- `tasks.md` — espelho em Markdown de **todas** as tarefas (pendentes e concluídas) em todos os modos
 - `inbox.md` — espelho em Markdown da Inbox atualizado automaticamente
 - `context_stack.md` — âncora do dia, sessão ativa e pilha de checkpoints recentes
 
@@ -147,6 +160,11 @@ mindshift anchor "Fechar aula de quinta"
 mindshift status
 mindshift status --json             # saída pronta para Waybar/Polybar
 mindshift summary
+mindshift report --period day
+mindshift report --period week
+mindshift report --period month --date 2026-12-28
+mindshift report --period custom --start 2026-12-27 --end 2026-12-28 --mode criacao --mode reuniao
+mindshift report --period month --csv relatorio.csv
 mindshift gui
 ```
 
@@ -175,7 +193,7 @@ mindshift/
 ├── mindshift/
 │   ├── models.py              # Constantes, dataclasses e textos do guia
 │   ├── db.py                  # Schema e conexão SQLite (state.db)
-│   ├── markdown_sync.py       # Sincronização de inbox.md e context_stack.md
+│   ├── markdown_sync.py       # Sincronização de tasks.md, inbox.md e context_stack.md
 │   ├── notifier.py            # Notificações nativas via notify-send
 │   ├── core.py                # Lógica de negócio desacoplada (MindshiftService)
 │   ├── cli.py                 # Interface CLI (Fase 1)

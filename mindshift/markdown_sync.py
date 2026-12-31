@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .models import DailyAnchor, MODE_DURATIONS, MODE_LABELS, Session, Task
+from .models import DailyAnchor, MODE_DURATIONS, MODE_LABELS, Session, TASK_MODES, Task
 
 
 def _format_duration(seconds: int | None) -> str:
@@ -50,6 +50,48 @@ def sync_inbox_md(data_dir: Path, inbox_tasks: list[Task]) -> Path:
         for task in done[:30]:
             completed = f" ({task.completed_at})" if task.completed_at else ""
             lines.append(f"- [x] `#{task.id}` {task.title}{completed}")
+        lines.append("")
+
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def sync_tasks_md(data_dir: Path, all_tasks: list[Task]) -> Path:
+    """Write ~/.local/share/mindshift/tasks.md with all tasks across every mode."""
+    path = data_dir / "tasks.md"
+    todo = [t for t in all_tasks if t.status == "todo"]
+    done = [t for t in all_tasks if t.status == "done"]
+
+    lines: list[str] = [
+        "# Mindshift Tarefas",
+        "",
+        "<!-- Arquivo gerado automaticamente pelo Mindshift. Mantém todas as tarefas salvas no computador. -->",
+        "",
+    ]
+
+    if todo:
+        for mode in TASK_MODES:
+            mode_tasks = [t for t in todo if t.mode == mode]
+            if not mode_tasks:
+                continue
+            label = MODE_LABELS.get(mode, mode)
+            lines.append(f"## {label} (Pendentes)")
+            lines.append("")
+            for task in mode_tasks:
+                anchor = " ★" if task.is_anchor else ""
+                lines.append(f"- [ ] `#{task.id}` {task.title}{anchor}")
+            lines.append("")
+    else:
+        lines.append("_Nenhuma tarefa pendente._")
+        lines.append("")
+
+    if done:
+        lines.append("## Concluídas recentemente")
+        lines.append("")
+        for task in done[-30:][::-1]:
+            label = MODE_LABELS.get(task.mode, task.mode)
+            completed = f" ({task.completed_at})" if task.completed_at else ""
+            lines.append(f"- [x] `#{task.id}` [{label}] {task.title}{completed}")
         lines.append("")
 
     path.write_text("\n".join(lines), encoding="utf-8")

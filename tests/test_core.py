@@ -11,7 +11,12 @@ from io import StringIO
 from pathlib import Path
 
 from mindshift.cli import main as cli_main
-from mindshift.core import MindshiftService
+from mindshift.core import (
+    MindshiftService,
+    compute_report_range,
+    export_report_csv,
+    shift_reference_date,
+)
 
 
 class MindshiftCoreTests(unittest.TestCase):
@@ -137,6 +142,132 @@ class MindshiftCoreTests(unittest.TestCase):
         code, out = run_cli("summary")
         self.assertEqual(code, 0)
         self.assertIn("Resumo Mindshift", out)
+
+        code, out = run_cli("report", "--period", "week", "--json")
+        self.assertEqual(code, 0)
+        rep = json.loads(out)
+        self.assertEqual(rep["period"], "week")
+        self.assertGreaterEqual(rep["session_count"], 1)
+
+    def test_tasks_persist_across_restart_and_sync_tasks_md(self) -> None:
+        t1 = self.svc.add_task("Implementar relatório", mode="criacao", is_anchor=True)
+        t2 = self.svc.add_task("Responder clientes", mode="varredura")
+        self.svc.capture("Revisar ideia de UX")
+
+        tasks_md = (self.data_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertIn("Implementar relatório", tasks_md)
+        self.assertIn("Responder clientes", tasks_md)
+        self.assertIn("Revisar ideia de UX", tasks_md)
+
+        # Simulate app restart / computer reboot with a fresh service instance
+        restarted = MindshiftService(data_dir=self.data_dir, notifications=False)
+        pending = restarted.list_tasks(mode=None, status="todo")
+        self.assertEqual({t.id for t in pending}, {t1.id, t2.id, pending[-1].id})
+
+        # Simulate next day with no daily_anchors row for today
+        with restarted.db.connect() as conn:
+            conn.execute("DELETE FROM daily_anchors")
+        anchor = restarted.get_daily_anchor()
+        self.assertIsNotNone(anchor)
+        assert anchor is not None
+        self.assertEqual(anchor.anchor_task, "Implementar relatório")
+        self.assertFalse(anchor.completed)
+
+        # Completing removes it from pending in tasks.md
+        restarted.done_task(t1.id)
+        tasks_md_after = (self.data_dir / "tasks.md").read_text(encoding="utf-8")
+        self.assertIn("[x]", tasks_md_after)
+        self.assertIn("Implementar relatório", tasks_md_after)
+
+    def test_flow_switch_tracks_previous_stop_time_automatically(self) -> None:
+        r1 = self.svc.start_session("criacao")
+        with self.svc.db.connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET started_at = '2026-12-30 10:00:00' WHERE id = ?",
+                (r1.session.id,),
+            )
+
+        # Switch directly to reuniao without providing a note
+        r2 = self.svc.start_session("reuniao")
+        self.assertIsNotNone(r2.paused_session)
+        assert r2.paused_session is not None
+        self.assertEqual(r2.paused_session.mode, "criacao")
+        self.assertIsNotNone(r2.paused_session.ended_at)
+        self.assertIsNotNone(r2.paused_session.duration_seconds)
+        self.assertGreater(r2.paused_session.duration_seconds or 0, 0)
+
+        last_closed = self.svc.get_last_closed_session()
+        self.assertIsNotNone(last_closed)
+        assert last_closed is not None
+        self.assertEqual(last_closed.id, r1.session.id)
+
+    def test_report_ranges_filters_and_csv_export(self) -> None:
+        # Range helpers
+        self.assertEqual(
+            compute_report_range("day", "2026-12-30"),
+            ("2026-12-30", "2026-12-30"),
+        )
+        self.assertEqual(
+            compute_report_range("week", "2026-12-30"),  # Wednesday
+            ("2026-12-28", "2027-01-03"),
+        )
+        self.assertEqual(
+            compute_report_range("month", "2026-02-15"),
+            ("2026-02-01", "2026-02-28"),
+        )
+        self.assertEqual(
+            compute_report_range("year", "2026-07-04"),
+            ("2026-01-01", "2026-12-31"),
+        )
+        self.assertEqual(
+            compute_report_range("custom", start_date="2026-12-10", end_date="2026-12-01"),
+            ("2026-12-01", "2026-12-10"),
+        )
+        self.assertEqual(shift_reference_date("month", "2026-01-31", 1), "2026-02-28")
+
+        # Seed sessions across days and areas
+        with self.svc.db.connect() as conn:
+            conn.executemany(
+                "INSERT INTO sessions (mode, started_at, ended_at, duration_seconds, checkpoint_note) VALUES (?, ?, ?, ?, ?)",
+                [
+                    ("criacao", "2026-12-28 09:00:00", "2026-12-28 11:00:00", 7200, "API"),
+                    ("varredura", "2026-12-28 11:00:00", "2026-12-28 11:30:00", 1800, "Emails"),
+                    ("reuniao", "2026-12-29 14:00:00", "2026-12-29 15:00:00", 3600, "Daily"),
+                    ("buffer", "2026-12-29 15:00:00", "2026-12-29 15:10:00", 600, None),
+                    ("criacao", "2026-11-15 10:00:00", "2026-11-15 11:00:00", 3600, "Outro mês"),
+                ],
+            )
+            conn.execute(
+                "INSERT INTO tasks (title, mode, status, completed_at) VALUES (?, ?, 'done', ?)",
+                ("Fechar spec", "criacao", "2026-12-28 10:55:00"),
+            )
+
+        week_rep = self.svc.get_report(period="week", reference_date="2026-12-29")
+        self.assertEqual(week_rep.total_seconds, 13200)
+        self.assertEqual(week_rep.session_count, 4)
+        self.assertEqual(week_rep.by_mode["criacao"], 7200)
+        self.assertEqual(week_rep.by_mode["reuniao"], 3600)
+        self.assertEqual(len(week_rep.completed_tasks), 1)
+        self.assertEqual(len(week_rep.by_date), 2)
+
+        filtered = self.svc.get_report(
+            period="month",
+            reference_date="2026-12-01",
+            modes=["criacao", "reuniao"],
+        )
+        self.assertEqual(filtered.total_seconds, 10800)
+        self.assertEqual(filtered.session_count, 2)
+
+        year_rep = self.svc.get_report(period="year", reference_date="2026-12-01")
+        self.assertEqual(year_rep.total_seconds, 16800)
+        self.assertEqual(year_rep.session_count, 5)
+
+        csv_path = self.data_dir / "relatorio.csv"
+        export_report_csv(week_rep, csv_path)
+        csv_text = csv_path.read_text(encoding="utf-8")
+        self.assertIn("data,area,inicio,fim,duracao_segundos,duracao_formatada,checkpoint", csv_text)
+        self.assertIn("Criação", csv_text)
+        self.assertIn("02:00:00", csv_text)
 
 
 if __name__ == "__main__":

@@ -60,11 +60,17 @@ class Database:
         self.init_schema()
 
     def connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA synchronous = FULL;")
         return conn
 
     def init_schema(self) -> None:
-        with self.connect() as conn:
-            conn.executescript(SCHEMA_SQL)
+        conn = self.connect()
+        try:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            with conn:
+                conn.executescript(SCHEMA_SQL)
+        finally:
+            conn.close()

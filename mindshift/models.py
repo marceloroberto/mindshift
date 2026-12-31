@@ -156,3 +156,36 @@ class DailySummary:
     sessions: list[Session]
     completed_tasks: list[Task]
     today_anchor: DailyAnchor | None
+
+
+REPORT_PERIODS: tuple[str, ...] = ("day", "week", "month", "year", "custom")
+
+REPORT_PERIOD_LABELS: dict[str, str] = {
+    "day": "Dia",
+    "week": "Semana",
+    "month": "Mês",
+    "year": "Ano",
+    "custom": "Personalizado",
+}
+
+MODE_COLORS: dict[str, str] = {
+    "criacao": "#3b82f6",
+    "varredura": "#f59e0b",
+    "reuniao": "#a855f7",
+    "buffer": "#10b981",
+}
+
+
+@dataclass(slots=True)
+class TimeReport:
+    period: str
+    start_date: str
+    end_date: str
+    selected_modes: list[str]
+    total_seconds: int
+    session_count: int
+    by_mode: dict[str, int]
+    session_counts_by_mode: dict[str, int]
+    by_date: list[tuple[str, dict[str, int], int]]
+    sessions: list[Session]
+    completed_tasks: list[Task]

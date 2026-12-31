@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .core import MindshiftService, format_duration
+from .core import (
+    MindshiftService,
+    compute_report_range,
+    export_report_csv,
+    format_duration,
+    shift_reference_date,
+)
+from .db import today_str
 from .models import (
     ANCHOR_HINT_TEXT,
     CAPTURE_HINT_TEXT,
@@ -15,6 +22,9 @@ from .models import (
     MODE_GUIDE,
     MODE_LABELS,
     QUICK_GUIDE_SECTIONS,
+    REPORT_PERIODS,
+    REPORT_PERIOD_LABELS,
+    SESSION_MODES,
     TASKS_HINT_TEXT,
     TASK_MODES,
 )
@@ -117,6 +127,45 @@ label.guide-panel {
     color: #cbd5e1;
     font-size: 12px;
 }
+box.kpi-card {
+    background-color: #10141e;
+    border: 1px solid #263044;
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+label.kpi-title {
+    font-size: 10px;
+    font-weight: 700;
+    color: #94a3b8;
+    letter-spacing: 0.6px;
+}
+label.kpi-value {
+    font-size: 18px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+label.report-period {
+    font-size: 13px;
+    font-weight: 700;
+    color: #93c5fd;
+}
+label.error-hint {
+    font-size: 11px;
+    color: #fda4af;
+}
+progressbar trough {
+    background-color: #1a2030;
+    border-radius: 6px;
+    min-height: 12px;
+}
+progressbar progress {
+    border-radius: 6px;
+    min-height: 12px;
+}
+progressbar.bar-criacao progress { background-color: #3b82f6; background-image: none; }
+progressbar.bar-varredura progress { background-color: #f59e0b; background-image: none; }
+progressbar.bar-reuniao progress { background-color: #a855f7; background-image: none; }
+progressbar.bar-buffer progress { background-color: #10b981; background-image: none; }
 button,
 button.toggle,
 togglebutton {
@@ -365,6 +414,13 @@ def launch_gtk_gui(*, data_dir: Path | None = None, notifications: bool = True) 
             )
             self.method_btn.connect("clicked", self._on_method_clicked)
             header.pack_end(self.method_btn, False, False, 0)
+
+            self.report_btn = Gtk.Button(label="Relatório")
+            self.report_btn.set_tooltip_text(
+                "Abrir relatório de tempo trabalhado por área (dia, semana, mês, ano ou personalizado)."
+            )
+            self.report_btn.connect("clicked", self._on_report_clicked)
+            header.pack_end(self.report_btn, False, False, 0)
             root.pack_start(header, False, False, 0)
 
             # Optional full quick-guide drawer
@@ -548,9 +604,13 @@ def launch_gtk_gui(*, data_dir: Path | None = None, notifications: bool = True) 
             self.list_title.get_style_context().add_class("card-title")
             list_header.pack_start(self.list_title, False, False, 0)
 
-            self.show_all_check = Gtk.CheckButton(label="Ver todos os modos")
+            self.show_all_check = Gtk.CheckButton(label="Todos os modos")
             self.show_all_check.connect("toggled", lambda _b: self._refresh_tasks())
             list_header.pack_end(self.show_all_check, False, False, 0)
+
+            self.show_done_check = Gtk.CheckButton(label="Concluídas")
+            self.show_done_check.connect("toggled", lambda _b: self._refresh_tasks())
+            list_header.pack_end(self.show_done_check, False, False, 0)
             tasks_card.pack_start(list_header, False, False, 0)
 
             tasks_hint = Gtk.Label(label=TASKS_HINT_TEXT)
@@ -673,8 +733,6 @@ def launch_gtk_gui(*, data_dir: Path | None = None, notifications: bool = True) 
                 self._show_window()
 
         def _start_mode_from_tray(self, mode: str) -> None:
-            if mode == "reuniao" and service.get_active_session():
-                self._show_window()
             self._start_mode(mode)
 
         def _hide_to_tray(self) -> bool:
@@ -813,20 +871,389 @@ def launch_gtk_gui(*, data_dir: Path | None = None, notifications: bool = True) 
 
         def _start_mode(self, mode: str) -> None:
             note = self.checkpoint_entry.get_text().strip() or None
-            active = service.get_active_session()
-            if mode == "reuniao" and active and active.mode != "reuniao" and not note:
-                prompted = self._ask_text(
-                    "Checkpoint antes da reunião",
-                    f"Onde você parou em {MODE_LABELS.get(active.mode, active.mode)}? (Deixe um bilhete rápido para retomar depois.)",
-                )
-                if prompted is None:
-                    self._refresh_all()
-                    return
-                note = prompted or None
-
             service.start_session(mode, note=note)
             self.checkpoint_entry.set_text("")
             self._refresh_all()
+
+        def _on_report_clicked(self, _btn: Gtk.Button) -> None:
+            dialog = Gtk.Dialog(
+                title="Relatório de Tempo por Área",
+                transient_for=self,
+                flags=Gtk.DialogFlags.MODAL,
+            )
+            dialog.set_default_size(820, 600)
+            dialog.add_button("Fechar", Gtk.ResponseType.CLOSE)
+
+            area = dialog.get_content_area()
+            area.set_border_width(14)
+            area.set_spacing(10)
+
+            state: dict[str, object] = {
+                "period": "week",
+                "ref_date": today_str(),
+                "custom_start": today_str(),
+                "custom_end": today_str(),
+                "report": None,
+                "updating": False,
+            }
+
+            # --- Filter Card ---
+            filter_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            filter_card.get_style_context().add_class("card")
+            area.pack_start(filter_card, False, False, 0)
+
+            # Row 1: Period buttons + navigation
+            period_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            period_btns: dict[str, Gtk.ToggleButton] = {}
+            for p_key in REPORT_PERIODS:
+                btn = Gtk.ToggleButton(label=REPORT_PERIOD_LABELS[p_key])
+                btn.set_active(p_key == state["period"])
+                period_btns[p_key] = btn
+                period_row.pack_start(btn, False, False, 0)
+
+            nav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            prev_btn = Gtk.Button(label="◀")
+            prev_btn.set_tooltip_text("Período anterior")
+            today_btn = Gtk.Button(label="Hoje")
+            next_btn = Gtk.Button(label="▶")
+            next_btn.set_tooltip_text("Próximo período")
+            nav_box.pack_start(prev_btn, False, False, 0)
+            nav_box.pack_start(today_btn, False, False, 0)
+            nav_box.pack_start(next_btn, False, False, 0)
+            period_row.pack_end(nav_box, False, False, 0)
+            filter_card.pack_start(period_row, False, False, 0)
+
+            # Row 2: Custom date range entries + active range label
+            range_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            range_label = Gtk.Label(label="")
+            range_label.get_style_context().add_class("report-period")
+            range_row.pack_start(range_label, False, False, 0)
+
+            spacer = Gtk.Label(label="")
+            range_row.pack_start(spacer, True, True, 0)
+
+            range_row.pack_start(Gtk.Label(label="De:"), False, False, 0)
+            start_entry = Gtk.Entry()
+            start_entry.set_width_chars(11)
+            start_entry.set_placeholder_text("YYYY-MM-DD")
+            range_row.pack_start(start_entry, False, False, 0)
+
+            range_row.pack_start(Gtk.Label(label="Até:"), False, False, 0)
+            end_entry = Gtk.Entry()
+            end_entry.set_width_chars(11)
+            end_entry.set_placeholder_text("YYYY-MM-DD")
+            range_row.pack_start(end_entry, False, False, 0)
+
+            apply_btn = Gtk.Button(label="Aplicar")
+            range_row.pack_start(apply_btn, False, False, 0)
+
+            export_btn = Gtk.Button(label="Exportar CSV")
+            range_row.pack_start(export_btn, False, False, 0)
+            filter_card.pack_start(range_row, False, False, 0)
+
+            # Row 3: Area filter checkboxes
+            modes_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            modes_title = Gtk.Label(label="Áreas:")
+            modes_title.get_style_context().add_class("card-title")
+            modes_row.pack_start(modes_title, False, False, 0)
+
+            mode_checks: dict[str, Gtk.CheckButton] = {}
+            for m_key in SESSION_MODES:
+                cb = Gtk.CheckButton(label=MODE_LABELS[m_key])
+                cb.set_active(True)
+                mode_checks[m_key] = cb
+                modes_row.pack_start(cb, False, False, 0)
+
+            clear_modes_btn = Gtk.Button(label="Limpar")
+            all_modes_btn = Gtk.Button(label="Todas")
+            modes_row.pack_end(clear_modes_btn, False, False, 0)
+            modes_row.pack_end(all_modes_btn, False, False, 0)
+            filter_card.pack_start(modes_row, False, False, 0)
+
+            error_label = Gtk.Label(label="")
+            error_label.set_xalign(0.0)
+            error_label.get_style_context().add_class("error-hint")
+            filter_card.pack_start(error_label, False, False, 0)
+
+            # --- KPI Summary Row ---
+            kpi_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            kpi_row.set_homogeneous(True)
+
+            def make_kpi(title_text: str) -> Gtk.Label:
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                box.get_style_context().add_class("kpi-card")
+                t_lbl = Gtk.Label(label=title_text)
+                t_lbl.set_xalign(0.0)
+                t_lbl.get_style_context().add_class("kpi-title")
+                v_lbl = Gtk.Label(label="—")
+                v_lbl.set_xalign(0.0)
+                v_lbl.get_style_context().add_class("kpi-value")
+                box.pack_start(t_lbl, False, False, 0)
+                box.pack_start(v_lbl, False, False, 0)
+                kpi_row.pack_start(box, True, True, 0)
+                return v_lbl
+
+            kpi_total = make_kpi("TEMPO TOTAL")
+            kpi_sessions = make_kpi("SESSÕES")
+            kpi_top_area = make_kpi("ÁREA PRINCIPAL")
+            kpi_tasks = make_kpi("TAREFAS CONCLUÍDAS")
+            area.pack_start(kpi_row, False, False, 0)
+
+            # --- Content Split: Area Breakdown + Detailed Sessions ---
+            bars_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            bars_card.get_style_context().add_class("card")
+            bars_title = Gtk.Label(label="TEMPO POR ÁREA")
+            bars_title.set_xalign(0.0)
+            bars_title.get_style_context().add_class("card-title")
+            bars_card.pack_start(bars_title, False, False, 0)
+            bars_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            bars_card.pack_start(bars_box, False, False, 0)
+            area.pack_start(bars_card, False, False, 0)
+
+            detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            detail_card.get_style_context().add_class("card")
+            detail_title = Gtk.Label(label="SESSÕES REGISTRADAS NO PERÍODO")
+            detail_title.set_xalign(0.0)
+            detail_title.get_style_context().add_class("card-title")
+            detail_card.pack_start(detail_title, False, False, 0)
+
+            scrolled = Gtk.ScrolledWindow()
+            scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            detail_list = Gtk.ListBox()
+            detail_list.set_selection_mode(Gtk.SelectionMode.NONE)
+            scrolled.add(detail_list)
+            detail_card.pack_start(scrolled, True, True, 0)
+            area.pack_start(detail_card, True, True, 0)
+
+            def render_report() -> None:
+                selected_modes = [m for m, cb in mode_checks.items() if cb.get_active()]
+                p = str(state["period"])
+                error_label.set_text("")
+                try:
+                    if p == "custom":
+                        s_val = start_entry.get_text().strip() or str(state["custom_start"])
+                        e_val = end_entry.get_text().strip() or str(state["custom_end"])
+                        report = service.get_report(
+                            period="custom",
+                            start_date=s_val,
+                            end_date=e_val,
+                            modes=selected_modes,
+                        )
+                        state["custom_start"] = report.start_date
+                        state["custom_end"] = report.end_date
+                    else:
+                        report = service.get_report(
+                            period=p,
+                            reference_date=str(state["ref_date"]),
+                            modes=selected_modes,
+                        )
+                except ValueError as exc:
+                    error_label.set_text(f"Filtro inválido: {exc} (use formato YYYY-MM-DD)")
+                    return
+
+                state["report"] = report
+                start_entry.set_text(report.start_date)
+                end_entry.set_text(report.end_date)
+                p_lbl = REPORT_PERIOD_LABELS.get(report.period, report.period)
+                if report.start_date == report.end_date:
+                    range_label.set_text(f"{p_lbl}: {report.start_date}")
+                else:
+                    range_label.set_text(f"{p_lbl}: {report.start_date} a {report.end_date}")
+
+                kpi_total.set_text(format_duration(report.total_seconds))
+                kpi_sessions.set_text(str(report.session_count))
+                kpi_tasks.set_text(str(len(report.completed_tasks)))
+
+                if report.total_seconds > 0:
+                    top_mode, _top_secs = max(report.by_mode.items(), key=lambda kv: kv[1])
+                    kpi_top_area.set_text(MODE_LABELS.get(top_mode, top_mode))
+                else:
+                    kpi_top_area.set_text("—")
+
+                # Rebuild area bars
+                for child in bars_box.get_children():
+                    bars_box.remove(child)
+
+                if report.total_seconds == 0:
+                    empty_lbl = Gtk.Label(label="Nenhum tempo registrado para os filtros selecionados.")
+                    empty_lbl.set_xalign(0.0)
+                    empty_lbl.get_style_context().add_class("hint")
+                    bars_box.add(empty_lbl)
+                else:
+                    ordered = sorted(
+                        report.by_mode.items(),
+                        key=lambda kv: kv[1],
+                        reverse=True,
+                    )
+                    for mode, secs in ordered:
+                        cnt = report.session_counts_by_mode.get(mode, 0)
+                        frac = (secs / report.total_seconds) if report.total_seconds > 0 else 0.0
+                        pct = frac * 100.0
+                        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                        name_lbl = Gtk.Label(label=MODE_LABELS.get(mode, mode))
+                        name_lbl.set_width_chars(10)
+                        name_lbl.set_xalign(0.0)
+                        row.pack_start(name_lbl, False, False, 0)
+
+                        pbar = Gtk.ProgressBar()
+                        pbar.set_fraction(min(1.0, max(0.0, frac)))
+                        pbar.get_style_context().add_class(f"bar-{mode}")
+                        row.pack_start(pbar, True, True, 0)
+
+                        val_lbl = Gtk.Label(
+                            label=f"{format_duration(secs)}  ({pct:4.1f}% · {cnt}x)"
+                        )
+                        val_lbl.set_width_chars(24)
+                        val_lbl.set_xalign(1.0)
+                        row.pack_end(val_lbl, False, False, 0)
+                        bars_box.add(row)
+
+                bars_box.show_all()
+
+                # Rebuild session details
+                for child in detail_list.get_children():
+                    detail_list.remove(child)
+
+                if not report.sessions:
+                    empty_d = Gtk.Label(label="Nenhuma sessão encontrada neste período.")
+                    empty_d.set_xalign(0.0)
+                    empty_d.set_margin_top(8)
+                    empty_d.set_margin_bottom(8)
+                    empty_d.set_margin_start(8)
+                    empty_d.get_style_context().add_class("hint")
+                    detail_list.add(empty_d)
+                else:
+                    for sess in reversed(report.sessions):
+                        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                        stamp = Gtk.Label(label=sess.started_at)
+                        stamp.set_width_chars(19)
+                        stamp.set_xalign(0.0)
+                        stamp.get_style_context().add_class("hint")
+                        line.pack_start(stamp, False, False, 0)
+
+                        area_lbl = Gtk.Label(label=MODE_LABELS.get(sess.mode, sess.mode))
+                        area_lbl.set_width_chars(10)
+                        area_lbl.set_xalign(0.0)
+                        line.pack_start(area_lbl, False, False, 0)
+
+                        dur_text = (
+                            format_duration(sess.duration_seconds)
+                            if sess.duration_seconds is not None
+                            else "em andamento"
+                        )
+                        dur_lbl = Gtk.Label(label=dur_text)
+                        dur_lbl.set_width_chars(12)
+                        dur_lbl.set_xalign(1.0)
+                        line.pack_start(dur_lbl, False, False, 0)
+
+                        note_text = sess.checkpoint_note or ""
+                        note_lbl = Gtk.Label(label=note_text)
+                        note_lbl.set_xalign(0.0)
+                        note_lbl.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
+                        note_lbl.get_style_context().add_class("hint")
+                        line.pack_start(note_lbl, True, True, 0)
+
+                        detail_list.add(line)
+
+                detail_list.show_all()
+
+            def select_period(p_key: str) -> None:
+                if state["updating"]:
+                    return
+                state["updating"] = True
+                state["period"] = p_key
+                for k, b in period_btns.items():
+                    b.set_active(k == p_key)
+                state["updating"] = False
+                if p_key == "custom":
+                    r_start, r_end = start_entry.get_text().strip(), end_entry.get_text().strip()
+                    state["custom_start"] = r_start or today_str()
+                    state["custom_end"] = r_end or today_str()
+                render_report()
+
+            for p_key, btn in period_btns.items():
+                btn.connect("toggled", lambda _b, pk=p_key: select_period(pk))
+
+            def on_nav(delta: int) -> None:
+                if state["period"] == "custom":
+                    state["period"] = "day"
+                    select_period("day")
+                    return
+                state["ref_date"] = shift_reference_date(
+                    str(state["period"]), str(state["ref_date"]), delta
+                )
+                render_report()
+
+            prev_btn.connect("clicked", lambda _b: on_nav(-1))
+            next_btn.connect("clicked", lambda _b: on_nav(1))
+            today_btn.connect(
+                "clicked",
+                lambda _b: (
+                    state.__setitem__("ref_date", today_str()),
+                    state.__setitem__("custom_start", today_str()),
+                    state.__setitem__("custom_end", today_str()),
+                    render_report(),
+                ),
+            )
+
+            def on_apply_custom(_w: Gtk.Widget) -> None:
+                state["updating"] = True
+                state["period"] = "custom"
+                for k, b in period_btns.items():
+                    b.set_active(k == "custom")
+                state["updating"] = False
+                state["custom_start"] = start_entry.get_text().strip()
+                state["custom_end"] = end_entry.get_text().strip()
+                render_report()
+
+            apply_btn.connect("clicked", on_apply_custom)
+            start_entry.connect("activate", on_apply_custom)
+            end_entry.connect("activate", on_apply_custom)
+
+            for cb in mode_checks.values():
+                cb.connect("toggled", lambda _b: render_report())
+
+            def set_all_modes(checked: bool) -> None:
+                for cb in mode_checks.values():
+                    cb.set_active(checked)
+
+            all_modes_btn.connect("clicked", lambda _b: set_all_modes(True))
+            clear_modes_btn.connect("clicked", lambda _b: set_all_modes(False))
+
+            def on_export_csv(_b: Gtk.Button) -> None:
+                rep = state["report"]
+                if rep is None:
+                    return
+                chooser = Gtk.FileChooserDialog(
+                    title="Exportar relatório CSV",
+                    transient_for=dialog,
+                    action=Gtk.FileChooserAction.SAVE,
+                )
+                chooser.add_buttons(
+                    Gtk.STOCK_CANCEL,
+                    Gtk.ResponseType.CANCEL,
+                    Gtk.STOCK_SAVE,
+                    Gtk.ResponseType.OK,
+                )
+                chooser.set_do_overwrite_confirmation(True)
+                chooser.set_current_name(f"mindshift-relatorio-{rep.start_date}-{rep.end_date}.csv")
+                resp = chooser.run()
+                filename = chooser.get_filename()
+                chooser.destroy()
+                if resp == Gtk.ResponseType.OK and filename:
+                    export_report_csv(rep, Path(filename))
+
+            export_btn.connect("clicked", on_export_csv)
+
+            # Ensure custom range matches initial period
+            r_s, r_e = compute_report_range(str(state["period"]), str(state["ref_date"]))
+            start_entry.set_text(r_s)
+            end_entry.set_text(r_e)
+            render_report()
+
+            dialog.show_all()
+            dialog.run()
+            dialog.destroy()
 
         def _on_save_checkpoint(self, _widget: Gtk.Widget) -> None:
             note = self.checkpoint_entry.get_text().strip()
@@ -951,16 +1378,27 @@ def launch_gtk_gui(*, data_dir: Path | None = None, notifications: bool = True) 
                     ctx.add_class("timer")
 
                 if active.checkpoint_note:
-                    self.checkpoint_label.set_text(f"Nesta sessão: “{active.checkpoint_note}”")
+                    self.checkpoint_label.set_text(
+                        f"Nesta sessão: “{active.checkpoint_note}”"
+                    )
                 elif snap.last_checkpoint:
                     lc = snap.last_checkpoint
                     self.checkpoint_label.set_text(
                         f"Onde você parou ({MODE_LABELS.get(lc.mode, lc.mode)}): “{lc.checkpoint_note}”"
                     )
                 else:
-                    self.checkpoint_label.set_text(
-                        "Nenhum checkpoint salvo ainda. Escreva abaixo antes de parar."
-                    )
+                    last_closed = service.get_last_closed_session()
+                    if last_closed and last_closed.ended_at:
+                        stop_hhmm = last_closed.ended_at[11:16]
+                        self.checkpoint_label.set_text(
+                            f"Fluxo anterior ({MODE_LABELS.get(last_closed.mode, last_closed.mode)}) "
+                            f"salvo automaticamente às {stop_hhmm} "
+                            f"({format_duration(last_closed.duration_seconds)})."
+                        )
+                    else:
+                        self.checkpoint_label.set_text(
+                            "Nenhum checkpoint salvo ainda. O tempo de cada troca é salvo automaticamente."
+                        )
 
                 if self._tray_indicator is not None:
                     self._tray_indicator.set_title(f"Mindshift · {label} {clock}")
@@ -992,17 +1430,27 @@ def launch_gtk_gui(*, data_dir: Path | None = None, notifications: bool = True) 
 
             active = service.get_active_session()
             respect_mode = not self.show_all_check.get_active()
-            tasks = service.list_tasks(status="todo", respect_active_mode=respect_mode)
+            show_done = self.show_done_check.get_active()
+            tasks = service.list_tasks(
+                status="done" if show_done else "todo",
+                respect_active_mode=respect_mode,
+            )
 
+            prefix = "TAREFAS CONCLUÍDAS" if show_done else "TAREFAS"
             if respect_mode and active and active.mode in TASK_MODES:
-                self.list_title.set_text(f"TAREFAS · {MODE_LABELS[active.mode].upper()}")
+                self.list_title.set_text(f"{prefix} · {MODE_LABELS[active.mode].upper()}")
                 if not self.task_entry.has_focus():
                     self.task_mode_combo.set_active_id(active.mode)
             else:
-                self.list_title.set_text("TAREFAS · TODOS OS MODOS")
+                self.list_title.set_text(f"{prefix} · TODOS OS MODOS")
 
             if not tasks:
-                empty = Gtk.Label(label="Nenhuma tarefa pendente neste contexto.")
+                empty_msg = (
+                    "Nenhuma tarefa concluída neste contexto."
+                    if show_done
+                    else "Nenhuma tarefa pendente neste contexto."
+                )
+                empty = Gtk.Label(label=empty_msg)
                 empty.set_xalign(0.0)
                 empty.set_margin_top(10)
                 empty.set_margin_bottom(10)

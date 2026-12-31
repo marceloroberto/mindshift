@@ -5,7 +5,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .core import MindshiftService, format_duration
+from .core import (
+    MindshiftService,
+    compute_report_range,
+    export_report_csv,
+    format_duration,
+    shift_reference_date,
+)
+from .db import today_str
 from .models import (
     ANCHOR_HINT_TEXT,
     CAPTURE_HINT_TEXT,
@@ -13,9 +20,13 @@ from .models import (
     IDLE_GUIDE_TEXT,
     METHOD_BUTTON_LABEL,
     METHOD_DIALOG_TEXT,
+    MODE_COLORS,
     MODE_GUIDE,
     MODE_LABELS,
     QUICK_GUIDE_SECTIONS,
+    REPORT_PERIODS,
+    REPORT_PERIOD_LABELS,
+    SESSION_MODES,
     TASKS_HINT_TEXT,
     TASK_MODES,
 )
@@ -168,6 +179,8 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
             QApplication,
             QCheckBox,
             QComboBox,
+            QDialog,
+            QFileDialog,
             QFrame,
             QHBoxLayout,
             QInputDialog,
@@ -177,6 +190,7 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
             QListWidgetItem,
             QMenu,
             QMessageBox,
+            QProgressBar,
             QPushButton,
             QSystemTrayIcon,
             QVBoxLayout,
@@ -238,6 +252,13 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
             self.mode_badge.setObjectName("modeBadge")
             header.addWidget(self.mode_badge)
             header.addStretch()
+
+            self.report_btn = QPushButton("Relatório")
+            self.report_btn.setToolTip(
+                "Abrir relatório de tempo trabalhado por área (dia, semana, mês, ano ou personalizado)."
+            )
+            self.report_btn.clicked.connect(self._show_report_dialog)
+            header.addWidget(self.report_btn)
 
             self.method_btn = QPushButton(METHOD_BUTTON_LABEL)
             self.method_btn.setToolTip(
@@ -415,7 +436,10 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
             self.list_title.setObjectName("cardTitle")
             list_header.addWidget(self.list_title)
             list_header.addStretch()
-            self.show_all_cb = QCheckBox("Ver todos os modos")
+            self.show_done_cb = QCheckBox("Concluídas")
+            self.show_done_cb.toggled.connect(lambda _c: self._refresh_tasks())
+            list_header.addWidget(self.show_done_cb)
+            self.show_all_cb = QCheckBox("Todos os modos")
             self.show_all_cb.toggled.connect(lambda _c: self._refresh_tasks())
             list_header.addWidget(self.show_all_cb)
             tasks_layout.addLayout(list_header)
@@ -531,21 +555,293 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
 
         def _start_mode(self, mode: str) -> None:
             note: str | None = self.checkpoint_input.text().strip() or None
-            active = service.get_active_session()
-            if mode == "reuniao" and active and active.mode != "reuniao" and not note:
-                text, ok = QInputDialog.getText(
-                    self,
-                    "Checkpoint antes da reunião",
-                    f"Onde você parou em {MODE_LABELS.get(active.mode, active.mode)}?",
-                )
-                if not ok:
-                    self._refresh_all()
-                    return
-                note = text.strip() or None
-
             service.start_session(mode, note=note)
             self.checkpoint_input.clear()
             self._refresh_all()
+
+        def _show_report_dialog(self) -> None:
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Relatório de Tempo por Área")
+            dialog.resize(820, 600)
+            dialog.setStyleSheet(DARK_STYLESHEET)
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(14, 14, 14, 14)
+            layout.setSpacing(10)
+
+            state: dict[str, object] = {
+                "period": "week",
+                "ref_date": today_str(),
+                "custom_start": today_str(),
+                "custom_end": today_str(),
+                "report": None,
+            }
+
+            filter_card, filter_layout = self._make_card("card")
+            layout.addWidget(filter_card)
+
+            period_row = QHBoxLayout()
+            period_btns: dict[str, QPushButton] = {}
+            for p_key in REPORT_PERIODS:
+                btn = QPushButton(REPORT_PERIOD_LABELS[p_key])
+                btn.setCheckable(True)
+                btn.setChecked(p_key == state["period"])
+                period_btns[p_key] = btn
+                period_row.addWidget(btn)
+            period_row.addStretch()
+            prev_btn = QPushButton("◀")
+            today_btn = QPushButton("Hoje")
+            next_btn = QPushButton("▶")
+            period_row.addWidget(prev_btn)
+            period_row.addWidget(today_btn)
+            period_row.addWidget(next_btn)
+            filter_layout.addLayout(period_row)
+
+            range_row = QHBoxLayout()
+            range_label = QLabel("")
+            range_label.setStyleSheet("color: #93c5fd; font-weight: 700;")
+            range_row.addWidget(range_label)
+            range_row.addStretch()
+            range_row.addWidget(QLabel("De:"))
+            start_input = QLineEdit()
+            start_input.setFixedWidth(110)
+            start_input.setPlaceholderText("YYYY-MM-DD")
+            range_row.addWidget(start_input)
+            range_row.addWidget(QLabel("Até:"))
+            end_input = QLineEdit()
+            end_input.setFixedWidth(110)
+            end_input.setPlaceholderText("YYYY-MM-DD")
+            range_row.addWidget(end_input)
+            apply_btn = QPushButton("Aplicar")
+            range_row.addWidget(apply_btn)
+            export_btn = QPushButton("Exportar CSV")
+            range_row.addWidget(export_btn)
+            filter_layout.addLayout(range_row)
+
+            modes_row = QHBoxLayout()
+            modes_title = QLabel("Áreas:")
+            modes_title.setObjectName("cardTitle")
+            modes_row.addWidget(modes_title)
+            mode_checks: dict[str, QCheckBox] = {}
+            for m_key in SESSION_MODES:
+                cb = QCheckBox(MODE_LABELS[m_key])
+                cb.setChecked(True)
+                mode_checks[m_key] = cb
+                modes_row.addWidget(cb)
+            modes_row.addStretch()
+            all_modes_btn = QPushButton("Todas")
+            clear_modes_btn = QPushButton("Limpar")
+            modes_row.addWidget(all_modes_btn)
+            modes_row.addWidget(clear_modes_btn)
+            filter_layout.addLayout(modes_row)
+
+            error_label = QLabel("")
+            error_label.setStyleSheet("color: #fda4af; font-size: 11px;")
+            filter_layout.addWidget(error_label)
+
+            kpi_row = QHBoxLayout()
+            kpi_row.setSpacing(8)
+
+            def make_kpi(title_text: str) -> QLabel:
+                card, c_layout = self._make_card("card")
+                t = QLabel(title_text)
+                t.setObjectName("hintLabel")
+                v = QLabel("—")
+                v.setStyleSheet("font-size: 18px; font-weight: 700; color: #f8fafc; background: transparent;")
+                c_layout.addWidget(t)
+                c_layout.addWidget(v)
+                kpi_row.addWidget(card, stretch=1)
+                return v
+
+            kpi_total = make_kpi("TEMPO TOTAL")
+            kpi_sessions = make_kpi("SESSÕES")
+            kpi_top = make_kpi("ÁREA PRINCIPAL")
+            kpi_tasks = make_kpi("TAREFAS CONCLUÍDAS")
+            layout.addLayout(kpi_row)
+
+            bars_card, bars_layout = self._make_card("card")
+            bars_title = QLabel("TEMPO POR ÁREA")
+            bars_title.setObjectName("cardTitle")
+            bars_layout.addWidget(bars_title)
+            bars_container = QVBoxLayout()
+            bars_container.setSpacing(6)
+            bars_layout.addLayout(bars_container)
+            layout.addWidget(bars_card)
+
+            detail_card, detail_layout = self._make_card("card")
+            detail_title = QLabel("SESSÕES REGISTRADAS NO PERÍODO")
+            detail_title.setObjectName("cardTitle")
+            detail_layout.addWidget(detail_title)
+            detail_list = QListWidget()
+            detail_layout.addWidget(detail_list, stretch=1)
+            layout.addWidget(detail_card, stretch=1)
+
+            def render_report() -> None:
+                selected_modes = [m for m, cb in mode_checks.items() if cb.isChecked()]
+                p = str(state["period"])
+                error_label.setText("")
+                try:
+                    if p == "custom":
+                        s_val = start_input.text().strip() or str(state["custom_start"])
+                        e_val = end_input.text().strip() or str(state["custom_end"])
+                        report = service.get_report(
+                            period="custom",
+                            start_date=s_val,
+                            end_date=e_val,
+                            modes=selected_modes,
+                        )
+                        state["custom_start"] = report.start_date
+                        state["custom_end"] = report.end_date
+                    else:
+                        report = service.get_report(
+                            period=p,
+                            reference_date=str(state["ref_date"]),
+                            modes=selected_modes,
+                        )
+                except ValueError as exc:
+                    error_label.setText(f"Filtro inválido: {exc} (use formato YYYY-MM-DD)")
+                    return
+
+                state["report"] = report
+                start_input.setText(report.start_date)
+                end_input.setText(report.end_date)
+                p_lbl = REPORT_PERIOD_LABELS.get(report.period, report.period)
+                if report.start_date == report.end_date:
+                    range_label.setText(f"{p_lbl}: {report.start_date}")
+                else:
+                    range_label.setText(f"{p_lbl}: {report.start_date} a {report.end_date}")
+
+                kpi_total.setText(format_duration(report.total_seconds))
+                kpi_sessions.setText(str(report.session_count))
+                kpi_tasks.setText(str(len(report.completed_tasks)))
+                if report.total_seconds > 0:
+                    top_mode, _ = max(report.by_mode.items(), key=lambda kv: kv[1])
+                    kpi_top.setText(MODE_LABELS.get(top_mode, top_mode))
+                else:
+                    kpi_top.setText("—")
+
+                while bars_container.count():
+                    child = bars_container.takeAt(0)
+                    w = child.widget()
+                    if w is not None:
+                        w.deleteLater()
+                    elif child.layout() is not None:
+                        sub = child.layout()
+                        while sub.count():
+                            sw = sub.takeAt(0).widget()
+                            if sw is not None:
+                                sw.deleteLater()
+
+                if report.total_seconds == 0:
+                    empty = QLabel("Nenhum tempo registrado para os filtros selecionados.")
+                    empty.setObjectName("hintLabel")
+                    bars_container.addWidget(empty)
+                else:
+                    for mode, secs in sorted(report.by_mode.items(), key=lambda kv: kv[1], reverse=True):
+                        cnt = report.session_counts_by_mode.get(mode, 0)
+                        pct = (secs / report.total_seconds) * 100.0 if report.total_seconds else 0.0
+                        row = QHBoxLayout()
+                        lbl = QLabel(MODE_LABELS.get(mode, mode))
+                        lbl.setFixedWidth(90)
+                        row.addWidget(lbl)
+                        bar = QProgressBar()
+                        bar.setRange(0, 1000)
+                        bar.setValue(int(round(pct * 10)))
+                        bar.setTextVisible(False)
+                        bar.setFixedHeight(12)
+                        color = MODE_COLORS.get(mode, "#3b82f6")
+                        bar.setStyleSheet(
+                            f"QProgressBar {{ background-color: #1a2030; border-radius: 6px; border: none; }}"
+                            f"QProgressBar::chunk {{ background-color: {color}; border-radius: 6px; }}"
+                        )
+                        row.addWidget(bar, stretch=1)
+                        val = QLabel(f"{format_duration(secs)}  ({pct:4.1f}% · {cnt}x)")
+                        val.setFixedWidth(180)
+                        val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                        row.addWidget(val)
+                        bars_container.addLayout(row)
+
+                detail_list.clear()
+                if not report.sessions:
+                    item = QListWidgetItem("Nenhuma sessão encontrada neste período.")
+                    item.setFlags(Qt.ItemFlag.NoItemFlags)
+                    detail_list.addItem(item)
+                else:
+                    for sess in reversed(report.sessions):
+                        dur_text = (
+                            format_duration(sess.duration_seconds)
+                            if sess.duration_seconds is not None
+                            else "em andamento"
+                        )
+                        note_part = f"  —  {sess.checkpoint_note}" if sess.checkpoint_note else ""
+                        detail_list.addItem(
+                            f"{sess.started_at}  |  {MODE_LABELS.get(sess.mode, sess.mode):<10}  |  {dur_text}{note_part}"
+                        )
+
+            def select_period(p_key: str) -> None:
+                state["period"] = p_key
+                for k, b in period_btns.items():
+                    b.setChecked(k == p_key)
+                if p_key == "custom":
+                    state["custom_start"] = start_input.text().strip() or today_str()
+                    state["custom_end"] = end_input.text().strip() or today_str()
+                render_report()
+
+            for p_key, btn in period_btns.items():
+                btn.clicked.connect(lambda _c=False, pk=p_key: select_period(pk))
+
+            def on_nav(delta: int) -> None:
+                if state["period"] == "custom":
+                    select_period("day")
+                    return
+                state["ref_date"] = shift_reference_date(
+                    str(state["period"]), str(state["ref_date"]), delta
+                )
+                render_report()
+
+            prev_btn.clicked.connect(lambda _c=False: on_nav(-1))
+            next_btn.clicked.connect(lambda _c=False: on_nav(1))
+            today_btn.clicked.connect(
+                lambda _c=False: (
+                    state.__setitem__("ref_date", today_str()),
+                    state.__setitem__("custom_start", today_str()),
+                    state.__setitem__("custom_end", today_str()),
+                    render_report(),
+                )
+            )
+
+            def on_apply_custom() -> None:
+                select_period("custom")
+
+            apply_btn.clicked.connect(on_apply_custom)
+            start_input.returnPressed.connect(on_apply_custom)
+            end_input.returnPressed.connect(on_apply_custom)
+
+            for cb in mode_checks.values():
+                cb.toggled.connect(lambda _c: render_report())
+
+            all_modes_btn.clicked.connect(lambda _c=False: [cb.setChecked(True) for cb in mode_checks.values()])
+            clear_modes_btn.clicked.connect(lambda _c=False: [cb.setChecked(False) for cb in mode_checks.values()])
+
+            def on_export_csv() -> None:
+                rep = state["report"]
+                if rep is None:
+                    return
+                filename, _ = QFileDialog.getSaveFileName(
+                    dialog,
+                    "Exportar relatório CSV",
+                    f"mindshift-relatorio-{rep.start_date}-{rep.end_date}.csv",
+                    "CSV (*.csv)",
+                )
+                if filename:
+                    export_report_csv(rep, Path(filename))
+
+            export_btn.clicked.connect(on_export_csv)
+
+            r_s, r_e = compute_report_range(str(state["period"]), str(state["ref_date"]))
+            start_input.setText(r_s)
+            end_input.setText(r_e)
+            render_report()
+            dialog.exec()
 
         def _stop_session(self) -> None:
             if not service.get_active_session():
@@ -690,9 +986,18 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
                         f"Onde você parou ({MODE_LABELS.get(lc.mode, lc.mode)}): “{lc.checkpoint_note}”"
                     )
                 else:
-                    self.checkpoint_label.setText(
-                        "Nenhum checkpoint salvo ainda. Escreva abaixo antes de parar."
-                    )
+                    last_closed = service.get_last_closed_session()
+                    if last_closed and last_closed.ended_at:
+                        stop_hhmm = last_closed.ended_at[11:16]
+                        self.checkpoint_label.setText(
+                            f"Fluxo anterior ({MODE_LABELS.get(last_closed.mode, last_closed.mode)}) "
+                            f"salvo automaticamente às {stop_hhmm} "
+                            f"({format_duration(last_closed.duration_seconds)})."
+                        )
+                    else:
+                        self.checkpoint_label.setText(
+                            "Nenhum checkpoint salvo ainda. O tempo de cada troca é salvo automaticamente."
+                        )
 
                 if self.tray:
                     self.tray.setToolTip(f"Mindshift · {label} {self.timer_label.text()}")
@@ -719,18 +1024,28 @@ def launch_gui(*, data_dir: Path | None = None, notifications: bool = True) -> i
             self.task_list.clear()
             active = service.get_active_session()
             respect_mode = not self.show_all_cb.isChecked()
-            tasks = service.list_tasks(status="todo", respect_active_mode=respect_mode)
+            show_done = self.show_done_cb.isChecked()
+            tasks = service.list_tasks(
+                status="done" if show_done else "todo",
+                respect_active_mode=respect_mode,
+            )
 
+            prefix = "TAREFAS CONCLUÍDAS" if show_done else "TAREFAS"
             if respect_mode and active and active.mode in TASK_MODES:
-                self.list_title.setText(f"TAREFAS · {MODE_LABELS[active.mode].upper()}")
+                self.list_title.setText(f"{prefix} · {MODE_LABELS[active.mode].upper()}")
                 idx = self.task_mode_combo.findData(active.mode)
                 if idx >= 0 and not self.task_input.hasFocus():
                     self.task_mode_combo.setCurrentIndex(idx)
             else:
-                self.list_title.setText("TAREFAS · TODOS OS MODOS")
+                self.list_title.setText(f"{prefix} · TODOS OS MODOS")
 
             if not tasks:
-                empty = QListWidgetItem("Nenhuma tarefa pendente neste contexto.")
+                empty_msg = (
+                    "Nenhuma tarefa concluída neste contexto."
+                    if show_done
+                    else "Nenhuma tarefa pendente neste contexto."
+                )
+                empty = QListWidgetItem(empty_msg)
                 empty.setFlags(Qt.ItemFlag.NoItemFlags)
                 self.task_list.addItem(empty)
                 return

@@ -7,8 +7,8 @@ import json
 import sys
 from pathlib import Path
 
-from .core import MindshiftService, format_duration
-from .models import MODE_LABELS, SESSION_MODES, TASK_MODES
+from .core import MindshiftService, export_report_csv, format_duration
+from .models import MODE_LABELS, REPORT_PERIODS, REPORT_PERIOD_LABELS, SESSION_MODES, TASK_MODES
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -91,6 +91,29 @@ def _build_parser() -> argparse.ArgumentParser:
     # summary
     p_summary = sub.add_parser("summary", help="Resumo do dia.")
     p_summary.add_argument("--date", default=None, help="Data no formato YYYY-MM-DD.")
+
+    # report
+    p_report = sub.add_parser("report", help="Relatório de tempo trabalhado por área.")
+    p_report.add_argument(
+        "--period",
+        "-p",
+        choices=REPORT_PERIODS,
+        default="day",
+        help="Período: day, week, month, year ou custom.",
+    )
+    p_report.add_argument("--date", default=None, help="Data de referência (YYYY-MM-DD).")
+    p_report.add_argument("--start", default=None, help="Data inicial (YYYY-MM-DD, para --period custom).")
+    p_report.add_argument("--end", default=None, help="Data final (YYYY-MM-DD, para --period custom).")
+    p_report.add_argument(
+        "--mode",
+        "-m",
+        choices=SESSION_MODES,
+        action="append",
+        default=None,
+        help="Filtrar por área (pode repetir).",
+    )
+    p_report.add_argument("--json", action="store_true", help="Saída em JSON.")
+    p_report.add_argument("--csv", type=Path, default=None, help="Exportar sessões filtradas para CSV.")
 
     # gui
     sub.add_parser("gui", help="Abre a interface desktop minimalista (PySide6).")
@@ -206,8 +229,6 @@ def main(argv: list[str] | None = None) -> int:
                 )
             label = MODE_LABELS.get(res.session.mode, res.session.mode)
             print(f"Sessão iniciada: {label} [{res.session.mode}] às {res.session.started_at}")
-            if res.session.mode == "reuniao" and not args.note:
-                print("Dica: use --note \"onde parei\" ao iniciar uma reunião para salvar seu contexto.")
 
         elif args.command == "stop":
             res = service.stop_session(note=args.note)
@@ -311,6 +332,63 @@ def main(argv: list[str] | None = None) -> int:
                 for t in s.completed_tasks:
                     star = " ★" if t.is_anchor else ""
                     print(f"  [x] #{t.id:<3} ({t.mode}) {t.title}{star}")
+
+        elif args.command == "report":
+            report = service.get_report(
+                period=args.period,
+                reference_date=args.date,
+                start_date=args.start,
+                end_date=args.end,
+                modes=args.mode,
+            )
+            if args.csv:
+                saved = export_report_csv(report, args.csv)
+                print(f"Relatório exportado para: {saved}")
+            if args.json:
+                payload = {
+                    "period": report.period,
+                    "start_date": report.start_date,
+                    "end_date": report.end_date,
+                    "selected_modes": report.selected_modes,
+                    "total_seconds": report.total_seconds,
+                    "session_count": report.session_count,
+                    "by_mode": report.by_mode,
+                    "session_counts_by_mode": report.session_counts_by_mode,
+                    "completed_tasks_count": len(report.completed_tasks),
+                    "by_date": [
+                        {"date": d, "by_mode": bm, "total_seconds": tot}
+                        for d, bm, tot in report.by_date
+                    ],
+                }
+                print(json.dumps(payload, ensure_ascii=False))
+            else:
+                p_label = REPORT_PERIOD_LABELS.get(report.period, report.period)
+                date_span = (
+                    report.start_date
+                    if report.start_date == report.end_date
+                    else f"{report.start_date} a {report.end_date}"
+                )
+                print(f"Relatório Mindshift · {p_label} ({date_span})")
+                print(
+                    f"Total: {format_duration(report.total_seconds)} "
+                    f"({report.session_count} sessões · {len(report.completed_tasks)} tarefas concluídas)"
+                )
+                if report.total_seconds > 0:
+                    print("\nPor área:")
+                    for mode, secs in sorted(report.by_mode.items(), key=lambda kv: kv[1], reverse=True):
+                        if secs == 0 and report.session_counts_by_mode.get(mode, 0) == 0:
+                            continue
+                        pct = (secs / report.total_seconds) * 100
+                        bar = "█" * max(1, int(round(pct / 5)))
+                        label = MODE_LABELS.get(mode, mode)
+                        cnt = report.session_counts_by_mode.get(mode, 0)
+                        print(f"  {label:<10} {format_duration(secs):>8}  {pct:5.1f}%  {bar} ({cnt})")
+                    if len(report.by_date) > 1:
+                        print("\nPor dia:")
+                        for day, _bm, tot in report.by_date:
+                            print(f"  {day}  {format_duration(tot):>8}")
+                else:
+                    print("\nNenhuma sessão registrada para este filtro.")
 
         elif args.command == "gui":
             try:
